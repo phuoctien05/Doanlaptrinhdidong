@@ -52,20 +52,26 @@ class ProductViewModel(
     fun uploadImage(uri: Uri) {
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isUploadingImage = true, actionError = null, uploadedImageUrl = null)
+                it.copy(
+                    isUploadingImage = true,
+                    actionError = null,
+                    imageUploadError = null,
+                    uploadedImageUrl = null
+                )
             }
             when (val result = imageRepository.uploadImage(uri)) {
                 is ImageUploadResult.Success -> {
                     _uiState.update {
                         it.copy(
                             isUploadingImage = false,
+                            imageUploadError = null,
                             uploadedImageUrl = result.imageUrl
                         )
                     }
                 }
                 is ImageUploadResult.Failure -> {
                     _uiState.update {
-                        it.copy(isUploadingImage = false, actionError = result.error)
+                        it.copy(isUploadingImage = false, imageUploadError = result.error)
                     }
                 }
             }
@@ -137,18 +143,57 @@ class ProductViewModel(
         }
     }
 
+    fun activateProduct(productId: String) {
+        setProductActive(productId, isActive = true)
+    }
+
     fun deactivateProduct(productId: String) {
+        setProductActive(productId, isActive = false)
+    }
+
+    fun deleteProduct(productId: String) {
         if (_uiState.value.isMutating) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(isMutating = true, actionError = null, successMessage = null)
             }
-            when (val result = productRepository.deactivateProduct(productId)) {
+            when (val result = productRepository.deleteProduct(productId)) {
                 ProductOperationResult.Success -> {
                     _uiState.update {
                         it.copy(
                             isMutating = false,
-                            successMessage = "Đã ngừng bán sản phẩm."
+                            successMessage = "Đã xóa sản phẩm."
+                        )
+                    }
+                }
+                is ProductOperationResult.Failure -> {
+                    _uiState.update { it.copy(isMutating = false, actionError = result.error) }
+                }
+            }
+        }
+    }
+
+    private fun setProductActive(productId: String, isActive: Boolean) {
+        if (_uiState.value.isMutating) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isMutating = true, actionError = null, successMessage = null)
+            }
+            val result = if (isActive) {
+                productRepository.activateProduct(productId)
+            } else {
+                productRepository.deactivateProduct(productId)
+            }
+            when (result) {
+                ProductOperationResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isMutating = false,
+                            successMessage = if (isActive) {
+                                "Đã mở kinh doanh sản phẩm."
+                            } else {
+                                "Đã ngừng bán sản phẩm."
+                            }
                         )
                     }
                 }
@@ -170,7 +215,17 @@ class ProductViewModel(
     }
 
     fun clearFeedback() {
-        _uiState.update { it.copy(actionError = null, successMessage = null) }
+        _uiState.update {
+            it.copy(
+                actionError = null,
+                imageUploadError = null,
+                successMessage = null
+            )
+        }
+    }
+
+    fun clearImageUploadError() {
+        _uiState.update { it.copy(imageUploadError = null) }
     }
 
     private fun observeData() {

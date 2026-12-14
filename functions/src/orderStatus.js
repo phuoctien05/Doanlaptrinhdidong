@@ -3,7 +3,8 @@
 const ORDER_STATUS_TRANSITIONS = Object.freeze({
   pending: Object.freeze(["confirmed", "cancelled"]),
   confirmed: Object.freeze(["shipping", "cancelled"]),
-  shipping: Object.freeze(["completed"]),
+  shipping: Object.freeze(["paid"]),
+  paid: Object.freeze(["completed"]),
   completed: Object.freeze([]),
   cancelled: Object.freeze([]),
 });
@@ -16,7 +17,12 @@ function canTransitionOrderStatus(currentStatus, nextStatus) {
   return ORDER_STATUS_TRANSITIONS[currentStatus]?.includes(nextStatus) === true;
 }
 
+function isOrderAdmin(role) {
+  return role === "admin";
+}
+
 module.exports = {
   canTransitionOrderStatus,
+  isOrderAdmin,
   isOrderStatus,
 };

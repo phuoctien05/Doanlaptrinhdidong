@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.autoshop.model.Product
 import com.autoshop.repository.CartError
+import com.autoshop.ui.customer.viewmodel.ProductReviewsViewModel
 import com.autoshop.ui.components.AutoShopBrandLogo
 import com.autoshop.ui.components.AutoShopEmptyState
 import com.autoshop.ui.components.AutoShopLoadingState
@@ -57,6 +58,7 @@ fun ProductDetailsScreen(
     productId: String,
     productViewModel: ProductViewModel,
     cartViewModel: CartViewModel,
+    reviewsViewModel: ProductReviewsViewModel,
     onBack: () -> Unit,
     onBuyNow: (Long) -> Unit,
     onOpenHome: () -> Unit,
@@ -67,6 +69,7 @@ fun ProductDetailsScreen(
 ) {
     val state by productViewModel.uiState.collectAsStateWithLifecycle()
     val cartState by cartViewModel.uiState.collectAsStateWithLifecycle()
+    val reviewsState by reviewsViewModel.uiState.collectAsStateWithLifecycle()
     val product = state.products.firstOrNull { it.id == productId }
     val categoryName = state.categories
         .firstOrNull { it.id == product?.categoryId }
@@ -82,6 +85,9 @@ fun ProductDetailsScreen(
         if (maximumAdditionalQuantity > 0) {
             selectedQuantity = selectedQuantity.coerceAtMost(maximumAdditionalQuantity.toInt())
         }
+    }
+    LaunchedEffect(productId) {
+        reviewsViewModel.observeProductReviews(productId)
     }
 
     val canAddToCart = product?.isActive == true &&
@@ -195,6 +201,11 @@ fun ProductDetailsScreen(
                     ProductInformationCard(
                         product = product,
                         categoryName = categoryName.orEmpty()
+                    )
+                    ProductReviewsSection(
+                        orderedQuantity = product.soldCount,
+                        state = reviewsState.productReviews,
+                        onRetry = { reviewsViewModel.retryProductReviews(productId) }
                     )
 
                     if (cartState.isLoading) {

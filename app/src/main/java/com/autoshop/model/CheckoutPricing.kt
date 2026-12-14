@@ -16,3 +16,4 @@ fun calculateCheckoutTotals(subtotal: Long): CheckoutTotals {
 
 const val SHIPPING_FEE = 30_000L
 const val FREE_SHIPPING_THRESHOLD = 500_000L
+const val MAX_CHECKOUT_PRODUCT_TYPES = 9

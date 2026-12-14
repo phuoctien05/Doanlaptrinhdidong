@@ -16,8 +16,12 @@ class OrderStatusTest {
             OrderStatus.CONFIRMED.allowedNextStatuses()
         )
         assertEquals(
-            listOf(OrderStatus.COMPLETED),
+            listOf(OrderStatus.PAID),
             OrderStatus.SHIPPING.allowedNextStatuses()
+        )
+        assertEquals(
+            listOf(OrderStatus.COMPLETED),
+            OrderStatus.PAID.allowedNextStatuses()
         )
         assertEquals(emptyList<OrderStatus>(), OrderStatus.COMPLETED.allowedNextStatuses())
         assertEquals(emptyList<OrderStatus>(), OrderStatus.CANCELLED.allowedNextStatuses())

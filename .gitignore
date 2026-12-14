@@ -6,3 +6,6 @@
 .DS_Store
 **/.externalNativeBuild/
 **/.cxx/
+.kotlin/
+firebase-debug.log
+firestore-debug.log

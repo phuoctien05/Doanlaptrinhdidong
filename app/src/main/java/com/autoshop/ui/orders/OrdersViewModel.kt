@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 class OrdersViewModel(
     private val userId: String,
     private val isAdmin: Boolean,
+    private val canUpdateStatus: Boolean,
     private val orderRepository: OrderRepository
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(OrdersUiState())
@@ -77,7 +78,7 @@ class OrdersViewModel(
     }
 
     fun updateStatus(orderId: String, status: OrderStatus) {
-        if (!isAdmin || _uiState.value.isUpdatingStatus) return
+        if (!canUpdateStatus || _uiState.value.isUpdatingStatus) return
         viewModelScope.launch {
             _uiState.update {
                 it.copy(isUpdatingStatus = true, updateError = null, statusUpdated = false)

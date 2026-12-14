@@ -16,13 +16,15 @@ enum class OrderStatus(
     PENDING("pending", "Chờ xác nhận"),
     CONFIRMED("confirmed", "Đã xác nhận"),
     SHIPPING("shipping", "Đang giao"),
-    COMPLETED("completed", "Hoàn thành"),
+    PAID("paid", "Đã thanh toán"),
+    COMPLETED("completed", "Đã giao thành công"),
     CANCELLED("cancelled", "Đã hủy");
 
     fun allowedNextStatuses(): List<OrderStatus> = when (this) {
         PENDING -> listOf(CONFIRMED, CANCELLED)
         CONFIRMED -> listOf(SHIPPING, CANCELLED)
-        SHIPPING -> listOf(COMPLETED)
+        SHIPPING -> listOf(PAID)
+        PAID -> listOf(COMPLETED)
         COMPLETED,
         CANCELLED -> emptyList()
     }
@@ -47,5 +49,6 @@ data class PurchaseOrder(
     val createdAtMillis: Long,
     val subtotal: Long = total,
     val shippingFee: Long = 0L,
-    val discount: Long = 0L
+    val discount: Long = 0L,
+    val paymentMethod: String = "cod"
 )

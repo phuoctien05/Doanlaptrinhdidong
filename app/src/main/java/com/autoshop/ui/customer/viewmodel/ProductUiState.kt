@@ -17,6 +17,7 @@ data class ProductUiState(
     val isUploadingImage: Boolean = false,
     val uploadedImageUrl: String? = null,
     val actionError: ProductError? = null,
+    val imageUploadError: ProductError? = null,
     val successMessage: String? = null,
     val saveCompleted: Boolean = false
 )

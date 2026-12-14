@@ -3,7 +3,6 @@ package com.autoshop.ui.admin.screens
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,10 +94,11 @@ fun AdminProductsScreen(
     var editorOpen by rememberSaveable { mutableStateOf(false) }
     var editingProduct by remember { mutableStateOf<Product?>(null) }
     var productToDeactivate by remember { mutableStateOf<Product?>(null) }
+    var productToDelete by remember { mutableStateOf<Product?>(null) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             selectedImageUri = uri
@@ -138,13 +138,13 @@ fun AdminProductsScreen(
             isUploadingImage = state.isUploadingImage,
             uploadedImageUrl = state.uploadedImageUrl,
             selectedImageUri = selectedImageUri,
-            error = state.actionError,
+            actionError = state.actionError,
+            imageUploadError = state.imageUploadError,
             onBack = closeEditor,
             onSave = productViewModel::saveProduct,
+            onImageInputChanged = productViewModel::clearImageUploadError,
             onPickImage = {
-                imagePicker.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                imagePicker.launch(arrayOf("image/jpeg", "image/png", "image/webp"))
             },
             onUploadConsumed = {
                 selectedImageUri = null
@@ -171,7 +171,8 @@ fun AdminProductsScreen(
                 productViewModel.clearFeedback()
                 productViewModel.consumeSaveCompletion()
             },
-            onDeactivate = { productToDeactivate = it }
+            onDeactivate = { productToDeactivate = it },
+            onDelete = { productToDelete = it }
         )
     }
 
@@ -208,6 +209,41 @@ fun AdminProductsScreen(
             }
         )
     }
+
+    productToDelete?.let { product ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isMutating) productToDelete = null
+            },
+            title = { Text("Xóa sản phẩm vĩnh viễn?") },
+            text = {
+                Text(
+                    "“${product.name}” sẽ bị xóa khỏi kho sản phẩm và không thể khôi phục. " +
+                        "Lịch sử đơn hàng vẫn được giữ; tồn kho của sản phẩm đã xóa " +
+                        "không thể được hoàn lại."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        productViewModel.deleteProduct(product.id)
+                        productToDelete = null
+                    },
+                    enabled = !state.isMutating
+                ) {
+                    Text(if (state.isMutating) "Đang xóa..." else "Xóa vĩnh viễn")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { productToDelete = null },
+                    enabled = !state.isMutating
+                ) {
+                    Text("Hủy")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -217,7 +253,8 @@ private fun AdminProductListScreen(
     onBack: () -> Unit,
     onAdd: () -> Unit,
     onEdit: (Product) -> Unit,
-    onDeactivate: (Product) -> Unit
+    onDeactivate: (Product) -> Unit,
+    onDelete: (Product) -> Unit
 ) {
     val state by productViewModel.uiState.collectAsStateWithLifecycle()
     var selectedStatus by rememberSaveable { mutableStateOf(FILTER_ALL) }
@@ -405,7 +442,9 @@ private fun AdminProductListScreen(
                             isMutating = state.isMutating,
                             onEdit = { onEdit(product) },
                             onDeactivate = { onDeactivate(product) },
-                            canDeactivate = profile.role == UserRole.ADMIN
+                            onActivate = { productViewModel.activateProduct(product.id) },
+                            onDelete = { onDelete(product) },
+                            canManageStatus = profile.role == UserRole.ADMIN
                         )
                     }
                 }
@@ -474,7 +513,9 @@ private fun AdminProductCard(
     isMutating: Boolean,
     onEdit: () -> Unit,
     onDeactivate: () -> Unit,
-    canDeactivate: Boolean
+    onActivate: () -> Unit,
+    onDelete: () -> Unit,
+    canManageStatus: Boolean
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -537,9 +578,18 @@ private fun AdminProductCard(
                         Spacer(Modifier.size(4.dp))
                         Text("Chỉnh sửa")
                     }
-                    if (product.isActive && canDeactivate) {
-                        TextButton(onClick = onDeactivate, enabled = !isMutating) {
-                            Text("Ngừng bán")
+                    if (canManageStatus) {
+                        if (product.isActive) {
+                            TextButton(onClick = onDeactivate, enabled = !isMutating) {
+                                Text("Ngừng bán")
+                            }
+                        } else {
+                            TextButton(onClick = onActivate, enabled = !isMutating) {
+                                Text("Mở kinh doanh")
+                            }
+                            TextButton(onClick = onDelete, enabled = !isMutating) {
+                                Text("Xóa")
+                            }
                         }
                     }
                 }
@@ -592,9 +642,11 @@ private fun ProductEditorScreen(
     isUploadingImage: Boolean,
     uploadedImageUrl: String?,
     selectedImageUri: Uri?,
-    error: ProductError?,
+    actionError: ProductError?,
+    imageUploadError: ProductError?,
     onBack: () -> Unit,
     onSave: (ProductDraft) -> Unit,
+    onImageInputChanged: () -> Unit,
     onPickImage: () -> Unit,
     onUploadConsumed: () -> Unit,
     onRetryCategories: () -> Unit
@@ -742,39 +794,45 @@ private fun ProductEditorScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
                     .padding(horizontal = AutoShopSpacing.large, vertical = AutoShopSpacing.small),
-                horizontalArrangement = Arrangement.spacedBy(AutoShopSpacing.medium)
+                verticalArrangement = Arrangement.spacedBy(AutoShopSpacing.small)
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.weight(1f),
-                    enabled = !isSaving && !isUploadingImage
+                ProductErrorMessage(actionError)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AutoShopSpacing.medium)
                 ) {
-                    Text("Hủy")
-                }
-                Button(
-                    onClick = {
-                        if (product?.isActive == true && !isActive) {
-                            showDeactivateConfirmation = true
+                    TextButton(
+                        onClick = onBack,
+                        modifier = Modifier.weight(1f),
+                        enabled = !isSaving && !isUploadingImage
+                    ) {
+                        Text("Hủy")
+                    }
+                    Button(
+                        onClick = {
+                            if (product?.isActive == true && !isActive) {
+                                showDeactivateConfirmation = true
+                            } else {
+                                submitSave()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        enabled = saveEnabled
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp
+                            )
                         } else {
-                            submitSave()
+                            Text(if (product == null) "Tạo sản phẩm" else "Lưu thay đổi")
                         }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = saveEnabled
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(if (product == null) "Tạo sản phẩm" else "Lưu thay đổi")
                     }
                 }
             }
@@ -804,7 +862,6 @@ private fun ProductEditorScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
-
             EditorSection(title = "Thông tin sản phẩm") {
                 if (inventoryOnly) {
                     Text(
@@ -956,6 +1013,12 @@ private fun ProductEditorScreen(
             }
 
             EditorSection(title = "Ảnh sản phẩm") {
+                Text(
+                    "Chọn JPG, PNG hoặc WebP tối đa 5 MB. Trên BlueStacks, hãy đưa ảnh " +
+                        "từ máy tính vào thư mục chia sẻ trước.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 ProductImage(
                     imageUrl = imagePreview,
                     contentDescription = "Ảnh xem trước sản phẩm",
@@ -994,12 +1057,13 @@ private fun ProductEditorScreen(
                         Text("Ảnh đã tải lên Cloudinary.", color = AutoShopSuccess)
                     }
                 }
-                ProductErrorMessage(error)
+                ProductErrorMessage(imageUploadError)
                 OutlinedTextField(
                     value = imageUrlsText,
                     onValueChange = {
                         imageUrlsText = it
                         imageUploadSucceeded = false
+                        onImageInputChanged()
                     },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("URL ảnh Cloudinary (mỗi dòng một ảnh, tối đa 5)") },

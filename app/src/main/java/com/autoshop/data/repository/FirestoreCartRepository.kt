@@ -1,5 +1,7 @@
 package com.autoshop.data.repository
 
+import android.util.Log
+import com.autoshop.BuildConfig
 import com.autoshop.data.mapper.InvalidProductDocumentException
 import com.autoshop.data.mapper.toProduct
 import com.autoshop.model.CartLine
@@ -8,6 +10,7 @@ import com.autoshop.repository.CartFeedState
 import com.autoshop.repository.CartOperationResult
 import com.autoshop.repository.CartRepository
 import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -52,6 +55,7 @@ class FirestoreCartRepository(
 
         val cartListener = cartReference.addSnapshotListener { snapshot, exception ->
             if (exception != null) {
+                logPermissionDenied("observeCart", userId, exception)
                 synchronized(lock) { cartError = mapFirebaseError(exception) }
                 emitCurrentState()
                 return@addSnapshotListener
@@ -97,6 +101,11 @@ class FirestoreCartRepository(
                         if (productException != null) {
                             val error = mapFirebaseError(productException)
                             if (error == CartError.PERMISSION_DENIED) {
+                                logPermissionDenied(
+                                    "readCartProduct:$productId",
+                                    userId,
+                                    productException
+                                )
                                 synchronized(lock) {
                                     products[productId] = null
                                     loadedProductIds += productId
@@ -218,6 +227,7 @@ class FirestoreCartRepository(
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: FirebaseException) {
+            logPermissionDenied("changeCartQuantity:$productId", userId, exception)
             val error = mapFirebaseError(exception)
             CartOperationResult.Failure(
                 if (error == CartError.PERMISSION_DENIED) {
@@ -229,6 +239,26 @@ class FirestoreCartRepository(
         } catch (exception: IOException) {
             CartOperationResult.Failure(CartError.NETWORK)
         }
+
+    private fun logPermissionDenied(
+        operation: String,
+        requestedUserId: String,
+        exception: FirebaseException
+    ) {
+        if (
+            BuildConfig.DEBUG &&
+            exception is FirebaseFirestoreException &&
+            exception.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        ) {
+            val authUid = FirebaseAuth.getInstance().currentUser?.uid ?: "<signed-out>"
+            Log.e(
+                TAG,
+                "$operation denied; projectId=${firestore.app.options.projectId}; " +
+                    "authUid=$authUid; requestedUid=$requestedUserId",
+                exception
+            )
+        }
+    }
 
     private fun mapFirebaseError(exception: FirebaseException): CartError =
         when (exception) {
@@ -243,6 +273,7 @@ class FirestoreCartRepository(
         }
 
     private companion object {
+        const val TAG = "FirestoreCartRepository"
         const val CARTS_COLLECTION = "carts"
         const val ITEMS_COLLECTION = "items"
         const val PRODUCTS_COLLECTION = "products"

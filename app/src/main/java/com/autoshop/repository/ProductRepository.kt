@@ -13,7 +13,11 @@ interface ProductRepository {
 
     suspend fun createCategory(name: String, description: String): ProductOperationResult
 
+    suspend fun activateProduct(productId: String): ProductOperationResult
+
     suspend fun deactivateProduct(productId: String): ProductOperationResult
+
+    suspend fun deleteProduct(productId: String): ProductOperationResult
 }
 
 interface ProductImageRepository {

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.autoshop.model.CartLine
 import com.autoshop.model.CheckoutDetails
+import com.autoshop.model.MAX_CHECKOUT_PRODUCT_TYPES
 import com.autoshop.model.UserProfile
 import com.autoshop.model.calculateCartTotal
 import com.autoshop.model.calculateCheckoutTotals
@@ -84,6 +85,7 @@ fun CheckoutScreen(
         !cartState.isMutating &&
         cartState.error == null &&
         cartState.items.isNotEmpty() &&
+        cartState.items.size <= MAX_CHECKOUT_PRODUCT_TYPES &&
         cartState.items.all(CartLine::isAvailable)
     val detailsValid = recipientName.isNotBlank() &&
         phone.isNotBlank() &&
@@ -183,6 +185,26 @@ fun CheckoutScreen(
                         actionLabel = "Tiếp tục mua sắm",
                         onAction = onContinueShopping
                     )
+                } else if (cartState.items.size > MAX_CHECKOUT_PRODUCT_TYPES) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(AutoShopSpacing.medium),
+                            verticalArrangement = Arrangement.spacedBy(AutoShopSpacing.small)
+                        ) {
+                            Text(
+                                "Mỗi đơn hàng tối đa $MAX_CHECKOUT_PRODUCT_TYPES loại sản phẩm. " +
+                                    "Hãy chia giỏ hàng thành nhiều đơn.",
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            TextButton(onClick = onBack) {
+                                Text("Quay lại giỏ hàng")
+                            }
+                        }
+                    }
                 } else {
                     RecipientSection(
                         recipientName = recipientName,
@@ -266,7 +288,7 @@ fun CheckoutScreen(
                         }
                     }
                     Text(
-                        "Giá và tồn kho cuối cùng do máy chủ xác minh trước khi tạo đơn.",
+                        "Giá và tồn kho được xác minh khi đặt hàng.",
                         modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

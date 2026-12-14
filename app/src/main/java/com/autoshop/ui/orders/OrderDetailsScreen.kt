@@ -53,6 +53,7 @@ import com.autoshop.ui.components.CustomerBottomNavigation
 import com.autoshop.ui.components.CustomerTab
 import com.autoshop.ui.components.ProductImage
 import com.autoshop.ui.components.formatPrice
+import com.autoshop.ui.customer.viewmodel.ProductReviewsViewModel
 import com.autoshop.ui.theme.AutoShopError
 import com.autoshop.ui.theme.AutoShopSpacing
 import com.autoshop.ui.theme.AutoShopSuccess
@@ -63,18 +64,24 @@ fun OrderDetailsScreen(
     isAdmin: Boolean,
     viewModel: OrdersViewModel,
     onBack: () -> Unit,
+    reviewsViewModel: ProductReviewsViewModel? = null,
     onOpenHome: () -> Unit = {},
     onOpenCatalog: () -> Unit = {},
     onOpenCart: () -> Unit = {},
     onOpenOrders: () -> Unit = {},
-    onOpenProfile: () -> Unit = {}
+    onOpenProfile: () -> Unit = {},
+    canUpdateStatus: Boolean = isAdmin
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val reviewsState = reviewsViewModel?.uiState?.collectAsStateWithLifecycle()?.value
     var showCancelConfirmation by rememberSaveable(orderId) { mutableStateOf(false) }
     var statusToConfirm by rememberSaveable(orderId) { mutableStateOf<OrderStatus?>(null) }
 
     LaunchedEffect(orderId) {
         viewModel.observeOrder(orderId)
+    }
+    LaunchedEffect(orderId, isAdmin) {
+        if (!isAdmin) reviewsViewModel?.observeOrderReviews(orderId)
     }
 
     statusToConfirm?.let { nextStatus ->
@@ -87,7 +94,8 @@ fun OrderDetailsScreen(
                     when (nextStatus) {
                         OrderStatus.CONFIRMED -> "Xác nhận đơn hàng?"
                         OrderStatus.SHIPPING -> "Chuyển đơn sang đang giao?"
-                        OrderStatus.COMPLETED -> "Hoàn thành đơn hàng?"
+                        OrderStatus.PAID -> "Xác nhận đã thanh toán?"
+                        OrderStatus.COMPLETED -> "Xác nhận giao thành công?"
                         OrderStatus.CANCELLED -> "Hủy đơn hàng?"
                         OrderStatus.PENDING -> "Cập nhật trạng thái?"
                     }
@@ -100,10 +108,12 @@ fun OrderDetailsScreen(
                             "Đơn sẽ chuyển sang trạng thái đã xác nhận."
                         OrderStatus.SHIPPING ->
                             "Hãy xác nhận đơn đã được bàn giao cho đơn vị vận chuyển."
+                        OrderStatus.PAID ->
+                            "Xác nhận đơn hàng đã được thanh toán."
                         OrderStatus.COMPLETED ->
                             "Chỉ xác nhận khi khách đã nhận được đơn hàng."
                         OrderStatus.CANCELLED ->
-                            "Đơn sẽ bị hủy và tồn kho được hoàn lại bởi máy chủ."
+                            "Đơn sẽ bị hủy và tồn kho được hoàn lại."
                         OrderStatus.PENDING ->
                             "Không thể chuyển đơn hàng về trạng thái chờ xác nhận."
                     }
@@ -234,8 +244,29 @@ fun OrderDetailsScreen(
                         order.items.forEach { item -> OrderItemCard(item) }
                     }
 
+                    if (!isAdmin && order.status != OrderStatus.CANCELLED) {
+                        if (
+                            order.status == OrderStatus.COMPLETED &&
+                            reviewsViewModel != null &&
+                            reviewsState != null
+                        ) {
+                            CustomerOrderReviewSection(
+                                order = order,
+                                state = reviewsState.orderReviews,
+                                viewModel = reviewsViewModel
+                            )
+                        } else if (order.status != OrderStatus.COMPLETED) {
+                            DetailsSection(title = "Đánh giá sản phẩm") {
+                                Text(
+                                    "Bạn có thể đánh giá sau khi đơn hàng được giao thành công.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     DetailsSection(title = "Thanh toán") {
-                        DetailValue("Phương thức", "COD · Thanh toán khi nhận hàng")
+                        DetailValue("Phương thức", paymentMethodLabel(order.paymentMethod))
                         DetailValue("Tiền hàng", formatPrice(order.subtotal))
                         DetailValue(
                             "Phí vận chuyển",
@@ -270,15 +301,19 @@ fun OrderDetailsScreen(
                             state = state.statusHistory,
                             onRetry = { viewModel.retryOrder(orderId) }
                         )
-                        AdminStatusActions(
-                            orderId = orderId,
-                            status = order.status,
-                            isUpdating = state.isUpdatingStatus,
-                            statusUpdated = state.statusUpdated,
-                            updateError = state.updateError,
-                            onUpdate = { _, nextStatus -> statusToConfirm = nextStatus },
-                            onRequestCancel = { showCancelConfirmation = true }
-                        )
+                        if (canUpdateStatus) {
+                            AdminStatusActions(
+                                orderId = orderId,
+                                status = order.status,
+                                isUpdating = state.isUpdatingStatus,
+                                statusUpdated = state.statusUpdated,
+                                updateError = state.updateError,
+                                onUpdate = { _, nextStatus ->
+                                    statusToConfirm = nextStatus
+                                },
+                                onRequestCancel = { showCancelConfirmation = true }
+                            )
+                        }
                     }
                 }
             }
@@ -421,6 +456,7 @@ private fun OrderTimeline(status: OrderStatus) {
         OrderStatus.PENDING,
         OrderStatus.CONFIRMED,
         OrderStatus.SHIPPING,
+        OrderStatus.PAID,
         OrderStatus.COMPLETED
     )
     val currentStep = steps.indexOf(status)
@@ -654,7 +690,8 @@ private fun statusActionLabel(status: OrderStatus): String =
     when (status) {
         OrderStatus.CONFIRMED -> "Xác nhận đơn"
         OrderStatus.SHIPPING -> "Chuyển sang đang giao"
-        OrderStatus.COMPLETED -> "Đánh dấu hoàn thành"
+        OrderStatus.PAID -> "Đánh dấu đã thanh toán"
+        OrderStatus.COMPLETED -> "Đánh dấu giao thành công"
         OrderStatus.CANCELLED -> "Hủy đơn hàng"
         OrderStatus.PENDING -> "Chờ xác nhận"
     }

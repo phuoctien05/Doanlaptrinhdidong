@@ -2,7 +2,10 @@ package com.autoshop.ui.navigation
 
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.rememberNavController
@@ -14,6 +17,7 @@ import com.autoshop.data.repository.CloudinaryProductImageRepository
 import com.autoshop.data.repository.FirestoreProductRepository
 import com.autoshop.data.repository.FirestoreCartRepository
 import com.autoshop.data.repository.FirebaseOrderRepository
+import com.autoshop.data.repository.FirebaseProductReviewRepository
 import com.autoshop.model.UserRole
 import com.autoshop.model.UserProfile
 import com.autoshop.ui.admin.screens.AdminProductsScreen
@@ -29,6 +33,9 @@ import com.autoshop.ui.authentication.screens.ForgotPasswordScreen
 import com.autoshop.ui.authentication.viewmodel.AuthSessionState
 import com.autoshop.ui.authentication.viewmodel.AuthUiState
 import com.autoshop.ui.authentication.viewmodel.AuthViewModel
+import com.autoshop.repository.OrderFeedState
+import com.autoshop.ui.components.LocalCustomerNavigationBadgeCounts
+import com.autoshop.ui.components.customerNavigationBadgeCounts
 import com.autoshop.ui.customer.screens.profile.ProfileScreen
 import com.autoshop.ui.customer.screens.home.HomeScreen
 import com.autoshop.ui.customer.screens.cart.CartScreen
@@ -38,6 +45,8 @@ import com.autoshop.ui.customer.screens.products.ProductDetailsScreen
 import com.autoshop.ui.customer.screens.products.VehicleFitmentSearchScreen
 import com.autoshop.ui.customer.viewmodel.ProductViewModel
 import com.autoshop.ui.customer.viewmodel.ProductViewModelFactory
+import com.autoshop.ui.customer.viewmodel.ProductReviewsViewModel
+import com.autoshop.ui.customer.viewmodel.ProductReviewsViewModelFactory
 import com.autoshop.ui.customer.viewmodel.CartViewModel
 import com.autoshop.ui.customer.viewmodel.CartViewModelFactory
 import com.autoshop.ui.customer.viewmodel.CheckoutViewModel
@@ -125,6 +134,13 @@ private fun CustomerProductNavHost(
     val cartViewModel = rememberCartViewModel(profile.uid)
     val checkoutViewModel = rememberCheckoutViewModel()
     val ordersViewModel = rememberOrdersViewModel(profile.uid, isAdmin = false)
+    val productReviewsViewModel = rememberProductReviewsViewModel()
+    val cartState by cartViewModel.uiState.collectAsStateWithLifecycle()
+    val ordersState by ordersViewModel.uiState.collectAsStateWithLifecycle()
+    val navigationBadgeCounts = customerNavigationBadgeCounts(
+        cartItems = cartState.items,
+        orders = (ordersState.feed as? OrderFeedState.Success)?.orders.orEmpty()
+    )
     fun navigateToCustomerTab(route: String) {
         navController.navigate(route) {
             popUpTo(AutoShopRoute.CustomerHome) {
@@ -140,10 +156,13 @@ private fun CustomerProductNavHost(
     val openOrders = { navigateToCustomerTab(AutoShopRoute.CustomerOrders) }
     val openProfile = { navigateToCustomerTab(AutoShopRoute.CustomerProfile) }
 
-    NavHost(
-        navController = navController,
-        startDestination = AutoShopRoute.CustomerHome
+    CompositionLocalProvider(
+        LocalCustomerNavigationBadgeCounts provides navigationBadgeCounts
     ) {
+        NavHost(
+            navController = navController,
+            startDestination = AutoShopRoute.CustomerHome
+        ) {
         composable(AutoShopRoute.CustomerHome) {
             HomeScreen(
                 profile = profile,
@@ -196,6 +215,7 @@ private fun CustomerProductNavHost(
                 productId = backStackEntry.arguments?.getString("productId").orEmpty(),
                 productViewModel = productViewModel,
                 cartViewModel = cartViewModel,
+                reviewsViewModel = productReviewsViewModel,
                 onBack = { navController.popBackStack() },
                 onBuyNow = { selectedQuantity ->
                     val product = productViewModel.uiState.value.products
@@ -286,6 +306,7 @@ private fun CustomerProductNavHost(
                 orderId = backStackEntry.arguments?.getString("orderId").orEmpty(),
                 isAdmin = false,
                 viewModel = ordersViewModel,
+                reviewsViewModel = productReviewsViewModel,
                 onBack = { navController.popBackStack() },
                 onOpenHome = openHome,
                 onOpenCatalog = openCatalog,
@@ -308,6 +329,7 @@ private fun CustomerProductNavHost(
                 onSignOut = onSignOut
             )
         }
+        }
     }
 }
 
@@ -317,7 +339,11 @@ private fun AdminProductNavHost(
     onSignOut: () -> Unit
 ) {
     val navController = rememberNavController()
-    val ordersViewModel = rememberOrdersViewModel(profile.uid, isAdmin = true)
+    val ordersViewModel = rememberOrdersViewModel(
+        profile.uid,
+        isAdmin = true,
+        canUpdateStatus = profile.role == UserRole.ADMIN
+    )
     val startDestination = when (profile.role) {
         UserRole.ADMIN -> AutoShopRoute.AdminDashboard
         UserRole.ORDER_STAFF -> AutoShopRoute.AdminOrders
@@ -396,7 +422,8 @@ private fun AdminProductNavHost(
                     orderId = backStackEntry.arguments?.getString("orderId").orEmpty(),
                     isAdmin = true,
                     viewModel = ordersViewModel,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    canUpdateStatus = profile.role == UserRole.ADMIN
                 )
             }
         }
@@ -445,12 +472,14 @@ private fun rememberCheckoutViewModel(): CheckoutViewModel {
 @Composable
 private fun rememberOrdersViewModel(
     userId: String,
-    isAdmin: Boolean
+    isAdmin: Boolean,
+    canUpdateStatus: Boolean = isAdmin
 ): OrdersViewModel {
-    val factory = remember(userId, isAdmin) {
+    val factory = remember(userId, isAdmin, canUpdateStatus) {
         OrdersViewModelFactory(
             userId = userId,
             isAdmin = isAdmin,
+            canUpdateStatus = canUpdateStatus,
             orderRepository = FirebaseOrderRepository()
         )
     }
@@ -469,4 +498,12 @@ private fun rememberAdminDashboardViewModel(): AdminDashboardViewModel {
         )
     }
     return viewModel(key = "admin-dashboard-view-model", factory = factory)
+}
+
+@Composable
+private fun rememberProductReviewsViewModel(): ProductReviewsViewModel {
+    val factory = remember {
+        ProductReviewsViewModelFactory(repository = FirebaseProductReviewRepository())
+    }
+    return viewModel(key = "customer-product-reviews-view-model", factory = factory)
 }

@@ -177,6 +177,8 @@ fun OrderListScreen(
                             items(filteredOrders, key = PurchaseOrder::id) { order ->
                                 OrderSummaryCard(
                                     order = order,
+                                    showReviewAction = !isAdmin &&
+                                        order.status == OrderStatus.COMPLETED,
                                     onClick = { onOrderClick(order.id) }
                                 )
                             }
@@ -189,7 +191,11 @@ fun OrderListScreen(
 }
 
 @Composable
-private fun OrderSummaryCard(order: PurchaseOrder, onClick: () -> Unit) {
+private fun OrderSummaryCard(
+    order: PurchaseOrder,
+    showReviewAction: Boolean,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -220,6 +226,11 @@ private fun OrderSummaryCard(order: PurchaseOrder, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
+                "Thanh toán: ${paymentMethodLabel(order.paymentMethod)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
                 "Khách hàng: ${order.customerName.ifBlank { order.recipientName }}",
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
@@ -240,11 +251,19 @@ private fun OrderSummaryCard(order: PurchaseOrder, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.secondary
                 )
             }
-            TextButton(
-                onClick = onClick,
-                modifier = Modifier.align(Alignment.End)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Xem chi tiết")
+                TextButton(onClick = onClick) {
+                    Text("Xem chi tiết")
+                }
+                if (showReviewAction) {
+                    TextButton(onClick = onClick) {
+                        Text("Đánh giá sản phẩm")
+                    }
+                }
             }
         }
     }
@@ -272,7 +291,8 @@ internal fun OrderStatusBadge(status: OrderStatus) {
 private fun statusColor(status: OrderStatus) = when (status) {
     OrderStatus.PENDING -> AutoShopWarning
     OrderStatus.CONFIRMED,
-    OrderStatus.SHIPPING -> MaterialTheme.colorScheme.primary
+    OrderStatus.SHIPPING,
+    OrderStatus.PAID -> MaterialTheme.colorScheme.primary
     OrderStatus.COMPLETED -> AutoShopSuccess
     OrderStatus.CANCELLED -> AutoShopError
 }
@@ -296,4 +316,10 @@ internal fun formatOrderTime(timestampMillis: Long): String =
             DateFormat.SHORT,
             Locale.forLanguageTag("vi-VN")
         ).format(Date(timestampMillis))
+    }
+
+internal fun paymentMethodLabel(paymentMethod: String): String =
+    when (paymentMethod) {
+        "cod" -> "COD · Thanh toán khi nhận hàng"
+        else -> paymentMethod
     }

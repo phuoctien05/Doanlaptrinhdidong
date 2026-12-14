@@ -12,6 +12,7 @@ const {
 } = require("./validation");
 const {
   canTransitionOrderStatus,
+  isOrderAdmin,
   isOrderStatus,
 } = require("./orderStatus");
 
@@ -176,8 +177,12 @@ exports.placeOrder = onCall(async (request) => {
         shippingFee,
         discount: 0,
         couponCode: "",
+        paymentMethod: "cod",
         total,
         status: "pending",
+        stockUpdates: Object.fromEntries(
+          cartItems.map(({ document, quantity }) => [document.id, quantity]),
+        ),
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
@@ -240,7 +245,7 @@ exports.updateOrderStatus = onCall(async (request) => {
         transaction.get(orderReference),
       ]);
       const role = adminSnapshot.exists ? adminSnapshot.get("role") : null;
-      if (role !== "admin" && role !== "order_staff") {
+      if (!isOrderAdmin(role)) {
         throw new HttpsError("permission-denied", "Order management access required.");
       }
       if (!orderSnapshot.exists) {
@@ -292,10 +297,7 @@ exports.updateOrderStatus = onCall(async (request) => {
         );
         for (const productSnapshot of productSnapshots) {
           if (!productSnapshot.exists) {
-            throw new HttpsError(
-              "failed-precondition",
-              "Unable to restore stock for a cancelled order.",
-            );
+            continue;
           }
           const stock = productSnapshot.get("stock");
           if (!Number.isSafeInteger(stock) || stock < 0) {
